@@ -61,6 +61,7 @@ export default function App() {
   const [pendingClarification, setPendingClarification] =
     useState<PendingClarification | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [sttStatus, setSttStatus] = useState('Idle');
   const [telemetry, setTelemetry] = useState<AudioTelemetry>(DEFAULT_TELEMETRY);
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -233,6 +234,7 @@ export default function App() {
       onStateChange: () => {
         // Explicit start/stop/fatal callbacks manage isAmbientOn
       },
+      onEngineStatus: (status) => setSttStatus(status),
     });
     speechEngineRef.current = engine;
 
@@ -251,30 +253,25 @@ export default function App() {
       return;
     }
 
-    // Unlock Web Audio + SpeechSynthesis inside the direct click gesture
+    // Unlock Web Audio + SpeechSynthesis and start SpeechRecognition synchronously inside click gesture
     primeWhisperTts();
     setErrorMsg(null);
+    playEarcon('listening', whisperVolume);
+
+    const started = speechEngineRef.current?.start(language) ?? false;
+    if (!started) {
+      setIsAmbientOn(false);
+      return;
+    }
+    setIsAmbientOn(true);
+
     try {
       if (!audioPipelineRef.current) {
         audioPipelineRef.current = new NearFieldAudioPipeline();
       }
       await audioPipelineRef.current.start();
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Could not start microphone near-field filter.'
-      );
-      return;
-    }
-
-    playEarcon('listening', whisperVolume);
-    const started = speechEngineRef.current?.start(language) ?? false;
-    if (started) {
-      setIsAmbientOn(true);
-    } else {
-      await audioPipelineRef.current?.stop();
-      setIsAmbientOn(false);
+    } catch {
+      // Keep SpeechRecognition running even if secondary DSP mic visualizer is unavailable
     }
   };
 
@@ -429,7 +426,9 @@ export default function App() {
             ))}
           </div>
           <span className="spectrum-meta">
-            DSP 150Hz–3.8kHz · {telemetry.active ? `${telemetry.estimatedDb} dB` : 'Idle'}
+            {isAmbientOn
+              ? `${sttStatus} · ${telemetry.active ? `${telemetry.estimatedDb} dB` : 'DSP 150Hz–3.8kHz'}`
+              : 'DSP 150Hz–3.8kHz · Idle'}
           </span>
         </div>
 

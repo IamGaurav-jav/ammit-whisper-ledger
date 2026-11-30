@@ -28,6 +28,9 @@ interface BrowserSpeechRecognition extends EventTarget {
   interimResults: boolean;
   maxAlternatives: number;
   lang: string;
+  onstart: (() => void) | null;
+  onaudiostart: (() => void) | null;
+  onspeechstart: (() => void) | null;
   onresult: ((ev: BrowserSpeechResultEvent) => void) | null;
   onerror: ((ev: BrowserSpeechErrorEvent) => void) | null;
   onend: (() => void) | null;
@@ -43,6 +46,7 @@ export interface SpeechEngineCallbacks {
   onFinal: (transcript: string, confidence: number) => void;
   onError: (message: string, fatal: boolean) => void;
   onStateChange: (listening: boolean) => void;
+  onEngineStatus?: (status: string) => void;
 }
 
 export function isSpeechRecognitionSupported(): boolean {
@@ -76,6 +80,7 @@ export class AmbientSpeechEngine {
   private latestInterim = '';
   private latestInterimConfidence = 0.9;
   private consecutiveErrors = 0;
+  private startFailures = 0;
 
   constructor(callbacks: SpeechEngineCallbacks) {
     this.callbacks = callbacks;
@@ -103,13 +108,13 @@ export class AmbientSpeechEngine {
     this.active = true;
     this.pausedForTts = false;
     this.consecutiveErrors = 0;
+    this.startFailures = 0;
     this.latestInterim = '';
     this.latestInterimConfidence = 0.9;
     this.lastActivityAt = Date.now();
     this.clearInterimCommitTimer();
     this.startWatchdog();
-    this.launchInstance(Ctor);
-    return true;
+    return this.launchInstance(Ctor);
   }
 
   commitPendingInterim(): boolean {
@@ -155,6 +160,7 @@ export class AmbientSpeechEngine {
     this.latestInterim = '';
     this.teardownCurrentInstance();
     this.callbacks.onInterim('');
+    this.callbacks.onEngineStatus?.('Idle');
     this.callbacks.onStateChange(false);
     if (pending) {
       this.callbacks.onFinal(pending, confidence);
@@ -186,6 +192,9 @@ export class AmbientSpeechEngine {
     const old = this.recognition;
     this.recognition = null;
     if (old) {
+      old.onstart = null;
+      old.onaudiostart = null;
+      old.onspeechstart = null;
       old.onresult = null;
       old.onerror = null;
       old.onend = null;
@@ -230,9 +239,10 @@ export class AmbientSpeechEngine {
     }, delayMs);
   }
 
-  private launchInstance(Ctor: SpeechCtor): void {
+  private launchInstance(Ctor: SpeechCtor): boolean {
     this.teardownCurrentInstance();
     this.lastActivityAt = Date.now();
+    this.callbacks.onEngineStatus?.('Starting mic…');
 
     const rec = new Ctor();
     rec.continuous = true;
@@ -240,6 +250,23 @@ export class AmbientSpeechEngine {
     rec.maxAlternatives = 3;
     rec.lang = this.language;
     this.recognition = rec;
+
+    rec.onstart = () => {
+      if (rec !== this.recognition) return;
+      this.startFailures = 0;
+      this.callbacks.onEngineStatus?.('Listening');
+    };
+
+    rec.onaudiostart = () => {
+      if (rec !== this.recognition) return;
+      this.callbacks.onEngineStatus?.('Mic Active');
+    };
+
+    rec.onspeechstart = () => {
+      if (rec !== this.recognition) return;
+      this.lastActivityAt = Date.now();
+      this.callbacks.onEngineStatus?.('Speech Detected');
+    };
 
     rec.onresult = (event) => {
       if (rec !== this.recognition) return;
@@ -333,9 +360,25 @@ export class AmbientSpeechEngine {
     try {
       rec.start();
       this.callbacks.onStateChange(true);
-    } catch {
+      return true;
+    } catch (err) {
       this.recognition = null;
+      this.startFailures += 1;
+      const errMsg = err instanceof Error ? err.message : String(err);
+      if (/not-allowed|permission|denied/i.test(errMsg) || this.startFailures >= 3) {
+        this.active = false;
+        this.clearWatchdog();
+        this.callbacks.onEngineStatus?.('Error');
+        this.callbacks.onStateChange(false);
+        this.callbacks.onError(
+          `Speech engine could not start (${errMsg}). Check browser mic permissions or try Chrome.`,
+          true
+        );
+        return false;
+      }
+      this.callbacks.onEngineStatus?.('Restarting…');
       this.restartSoon(320);
+      return true;
     }
   }
 }
