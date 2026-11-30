@@ -1,0 +1,17 @@
+{
+  "name": "Ammit Whisper Ledger",
+  "short_name": "Ammit",
+  "description": "Voice-first ambient whisper-activated local khata and change assistant for street vendors and bus conductors.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#070b12",
+  "theme_color": "#070b12",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

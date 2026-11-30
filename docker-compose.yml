@@ -1,0 +1,10 @@
+services:
+  ammit-web:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - VITE_CLOUD_STT_PROVIDER=${VITE_CLOUD_STT_PROVIDER:-browser-web-speech}
+      - VITE_WISPR_API_KEY=${VITE_WISPR_API_KEY:-}
+      - VITE_OPENAI_API_KEY=${VITE_OPENAI_API_KEY:-}
+    restart: unless-stopped
