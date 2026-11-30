@@ -31,7 +31,6 @@ import {
 } from './voice/conversationFlow';
 import {
   AmbientSpeechEngine,
-  isSafariBrowser,
   isSpeechRecognitionSupported,
 } from './voice/speechEngine';
 import { playEarcon, primeWhisperTts, speakWhisper } from './voice/whisperTts';
@@ -76,7 +75,6 @@ export default function App() {
   const wisprKeySet = isConfiguredKey(import.meta.env.VITE_WISPR_API_KEY);
   const openAiKeySet = isConfiguredKey(import.meta.env.VITE_OPENAI_API_KEY);
   const speechSupported = useMemo(() => isSpeechRecognitionSupported(), []);
-  const safariBrowser = useMemo(() => isSafariBrowser(), []);
 
   // Refs prevent stale closures inside continuous speech callbacks
   const entriesRef = useRef(entries);
@@ -110,30 +108,19 @@ export default function App() {
     };
   }, []);
 
-  // Poll Web Audio near-field telemetry while listening (or gentle pulse in Safari mode)
+  // Poll Web Audio near-field telemetry while listening
   useEffect(() => {
     if (!isAmbientOn) {
       setTelemetry(DEFAULT_TELEMETRY);
       return;
     }
     const id = window.setInterval(() => {
-      if (audioPipelineRef.current && !safariBrowser) {
+      if (audioPipelineRef.current) {
         setTelemetry(audioPipelineRef.current.getTelemetry());
-      } else {
-        const t = Date.now() / 180;
-        const bars = Array.from({ length: 16 }, (_, i) =>
-          Math.max(0.14, Math.min(0.85, 0.28 + 0.25 * Math.sin(t + i * 0.55)))
-        );
-        setTelemetry({
-          rms: 0.12,
-          estimatedDb: -32,
-          bars,
-          active: true,
-        });
       }
     }, 90);
     return () => window.clearInterval(id);
-  }, [isAmbientOn, safariBrowser]);
+  }, [isAmbientOn]);
 
   const deliverWhisperFeedback = useCallback(
     async (text: string, earcon: 'logged' | 'clarify' | 'error') => {
@@ -267,21 +254,18 @@ export default function App() {
     // Unlock Web Audio + SpeechSynthesis inside the direct click gesture
     primeWhisperTts();
     setErrorMsg(null);
-    // Avoid dual CoreAudio mic contention in Safari (webkitSpeechRecognition runs solo cleanly)
-    if (!safariBrowser) {
-      try {
-        if (!audioPipelineRef.current) {
-          audioPipelineRef.current = new NearFieldAudioPipeline();
-        }
-        await audioPipelineRef.current.start();
-      } catch (err) {
-        setErrorMsg(
-          err instanceof Error
-            ? err.message
-            : 'Could not start microphone near-field filter.'
-        );
-        return;
+    try {
+      if (!audioPipelineRef.current) {
+        audioPipelineRef.current = new NearFieldAudioPipeline();
       }
+      await audioPipelineRef.current.start();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Could not start microphone near-field filter.'
+      );
+      return;
     }
 
     playEarcon('listening', whisperVolume);
@@ -445,11 +429,7 @@ export default function App() {
             ))}
           </div>
           <span className="spectrum-meta">
-            {safariBrowser
-              ? telemetry.active
-                ? 'Safari Speech Mic Active'
-                : 'Speech Mic Ready'
-              : `DSP 150Hz–3.8kHz · ${telemetry.active ? `${telemetry.estimatedDb} dB` : 'Idle'}`}
+            DSP 150Hz–3.8kHz · {telemetry.active ? `${telemetry.estimatedDb} dB` : 'Idle'}
           </span>
         </div>
 

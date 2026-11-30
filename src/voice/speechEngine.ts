@@ -45,11 +45,6 @@ export interface SpeechEngineCallbacks {
   onStateChange: (listening: boolean) => void;
 }
 
-export function isSafariBrowser(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  return /^((?!chrome|crios|android|edg).)*safari/i.test(navigator.userAgent);
-}
-
 export function isSpeechRecognitionSupported(): boolean {
   if (typeof window === 'undefined') return false;
   const win = window as unknown as {
@@ -172,10 +167,10 @@ export class AmbientSpeechEngine {
       if (!this.active || this.pausedForTts || this.latestInterim.trim()) {
         return;
       }
-      if (Date.now() - this.lastActivityAt > 25000) {
+      if (Date.now() - this.lastActivityAt > 45000) {
         this.lastActivityAt = Date.now();
         this.teardownCurrentInstance();
-        this.restartSoon(150);
+        this.restartSoon(180);
       }
     }, 8000);
   }
@@ -240,9 +235,7 @@ export class AmbientSpeechEngine {
     this.lastActivityAt = Date.now();
 
     const rec = new Ctor();
-    const safari = isSafariBrowser();
-    // Safari stops finalizing continuous=true sessions after 1-2 turns; phrase-loop mode stays snappy
-    rec.continuous = !safari;
+    rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 3;
     rec.lang = this.language;
@@ -331,7 +324,7 @@ export class AmbientSpeechEngine {
       if (rec !== this.recognition) return;
       this.recognition = null;
       if (this.active && !this.pausedForTts) {
-        this.restartSoon(isSafariBrowser() ? 100 : 220);
+        this.restartSoon(220);
       } else if (!this.active) {
         this.callbacks.onStateChange(false);
       }
